@@ -47,8 +47,11 @@ static int idecode(Inf *z, const uint16_t *count, const uint16_t *symbol)
     for (unsigned len = 1; len <= MAXBITS; len++) {
         code |= ibits(z, 1);
         if ((int)code - (int)count[len] < (int)first) return (int)symbol[index + code - first];
-        first += count[len];
         index += count[len];
+        /* the next length's codes live at twice the code space this length used, so first moves
+           with the shift; leaving it at first + count[len] returns every code after the shortest
+           group too low, which is what made the fixed and dynamic blocks decode wrong bytes. */
+        first = (first + count[len]) << 1;
         code <<= 1;
     }
     z->err = 1;
@@ -151,8 +154,10 @@ static int iblock_dynamic(Inf *z)
     if (nlen > 288 || ndist > 30) { z->err = 1; return 1; }
     static const uint8_t ORDER[19] = { 16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15 };
     uint8_t codelen[19];
-    for (unsigned i = 0; i < 19; i++) codelen[ORDER[i]] = (uint8_t)ibits(z, 3);
-    for (unsigned i = ncodelen; i < 19; i++) codelen[ORDER[i]] = 0;
+    for (unsigned i = 0; i < 19; i++) codelen[i] = 0;
+    /* only HCLEN of the nineteen are in the stream; reading all of them would take the bits the
+       block's own code lengths live on, and every length after the first would come out short. */
+    for (unsigned i = 0; i < ncodelen; i++) codelen[ORDER[i]] = (uint8_t)ibits(z, 3);
     uint16_t ccount[MAXBITS + 2], csymbol[19];
     if (ibuild(ccount, codelen, 19, csymbol)) { z->err = 1; return 1; }
     uint8_t lengths[288 + 30];
