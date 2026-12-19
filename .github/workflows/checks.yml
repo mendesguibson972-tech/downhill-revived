@@ -3,6 +3,11 @@
 name: checks
 on:
   workflow_dispatch:
+    inputs:
+      with-pgo:
+        description: build the NRO against the author's real-console PGO profile (the release's dhd-switch-pgo.zip)
+        type: boolean
+        default: false
   push:
   pull_request:
 permissions:
@@ -118,13 +123,35 @@ jobs:
           export PATH="/opt/dhd-tools/wasi-sdk/wasi-sdk-34.0-x86_64-linux/bin:$PATH"
           python3 port/tools/build_wasm.py -j 4
           ls -l build/wasm/dhd_core.wasm
+      # The author's own release NRO was built against a profile his Mariko wrote while playing
+      # (v0.8.10-switch.2's dhd-switch-pgo.zip, 192 .gcda). gcc looks under -fprofile-use for the
+      # object's absolute path with the leading / removed, so lay the .gcda files out under this
+      # checkout's own build/switch/obj, whatever that path turns out to be. png_nx.c has no
+      # profile of its own; the build passes -Wno-missing-profile, so it just compiles unprofiled.
+      - name: the author's console PGO profile (asked for only)
+        if: inputs.with-pgo
+        run: |
+          set -eu
+          curl -sSL --fail -o /tmp/pgo.zip \
+            https://github.com/marmota94/downhill-revived/releases/download/v0.8.10-switch.2/dhd-switch-pgo.zip
+          mkdir -p /tmp/pgo-src
+          7z x -y -o/tmp/pgo-src /tmp/pgo.zip >/dev/null
+          prof="$PWD/pgo-profile/${PWD#/}/build/switch/obj"
+          mkdir -p "$prof"
+          find /tmp/pgo-src -name '*.gcda' -exec cp {} "$prof"/ \;
+          ls "$prof" | wc -l
       - name: the console's NRO
         run: |
           set -eu
           export PATH="/opt/dhd-tools/wasi-sdk/wasi-sdk-34.0-x86_64-linux/bin:$PATH"
+          pgo=''
+          if [ "${{ inputs.with-pgo }}" = "true" ]; then
+            pgo='--pgo-use pgo-profile --pgo-scope all'
+          fi
           python3 port/tools/build_host64.py --target switch-arm64 \
             --wasi /opt/dhd-tools/wasi-sdk/wasi-sdk-34.0-x86_64-linux \
             --wabt "$WABT_DIR" --simde "$SIMDE_DIR" \
+            $pgo \
             build/wasm/dhd_core.wasm
           ls -l build/switch/downhill-revived.nro
       - uses: actions/upload-artifact@v4
