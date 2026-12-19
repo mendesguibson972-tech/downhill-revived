@@ -460,11 +460,7 @@ def big_case():
             else:
                 row.append(((x * 3 + y) & 0xFF, (x ^ y) & 0xFF, (x * y) & 0xFF, (x * 5) & 0xFF))
         rows.append(row)
-    filtered = bytearray()
-    filt = 0
-    for y in range(h):
-        part, filt = filter_rows([[v for px in row for v in px] for row in rows], 8, 4, filt)
-        filtered += part
+    filtered, _filt = filter_rows([[v for px in row for v in px] for row in rows], 8, 4, 0)
     data = png_bytes(w, h, 8, 6, 0, deflate_for(bytes(filtered), 'z'))
     want = b''.join(b''.join(bytes(px) for px in row) for row in rows)
     assert reference_decode(data) == (w, h, want), 'the fixture does not say what it should'
@@ -480,8 +476,9 @@ def bad_cases():
     out.append(('the IDAT cut short', good[:-10], 4))
 
     data, _want, _w, _h, _op = build_case(6, 8, 0, 's', False, 3)
-    # the stored block: 78 01, three bits padded to a byte, LEN and NLEN, then the scanlines
-    head = data.index(b'IDAT') + 8
+    # the stored block: 78 01, three bits padded to a byte, LEN and NLEN, then the scanlines.
+    # a chunk is length-then-tag, so the IDAT's data starts four past the tag, not eight.
+    head = data.index(b'IDAT') + 4
     first = head + 7
     out.append(('filter type 5', data[:first] + bytes([5]) + data[first + 1:], 4))
     out.append(('NLEN is not ~LEN', data[:head + 5] + bytes([data[head + 5] ^ 0xFF]) + data[head + 6:], 4))
