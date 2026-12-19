@@ -19,6 +19,21 @@ jobs:
         run: python tools/check_tree.py
       - name: docs linter (findings, citations, paths)
         run: python tools/check_docs.py
+  # The console's PNG reader against the specification: port/tools/png_selftest.py builds
+  # port/nx/src/png_nx.c with the system's gcc (ASan and UBSan when they are accepted) and compares
+  # every case with a reference written in the tool itself. Its own job, so the NRO job does not wait
+  # on it and it does not wait on the NRO job.
+  png-selftest:
+    runs-on: ubuntu-24.04
+    env:
+      CC: gcc
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: every colour type, both interlacings, all three deflate kinds
+        run: python3 port/tools/png_selftest.py
   # The Switch NRO, asked for here only (workflow_dispatch): the wasm core, then the console's host
   # with devkitA64's gcc. The tools docs/BUILDING.md names for the Mac, installed in the same order:
   # wasi-sdk 34's clang for the core, WABT 1.0.42 for wasm2c, SIMDe for the wasm SIMD shim,
