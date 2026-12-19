@@ -29,7 +29,8 @@ PASSES = ((0, 8, 0, 8), (4, 8, 0, 8), (0, 4, 4, 8), (2, 4, 0, 4), (0, 2, 2, 4), 
 
 HARNESS = r'''
 /* reads one PNG, asks dhdr_png_size for its size, decodes it, writes the RGBA out.
-   3 the header is no PNG, 4 the decode failed, 2 or 5 the files. */
+   3 the header is no PNG, 4 the decode failed, 2 or 5 the files. Both buffers are freed, so ASan's
+   leak check reports the decoder's own leaks and not this file's. */
 #include <stdio.h>
 #include <stdlib.h>
 #include <stdint.h>
@@ -47,15 +48,18 @@ int main(int argc, char **argv)
     if (!bytes || fread(bytes, 1, (size_t)n, f) != (size_t)n) return 2;
     fclose(f);
     uint32_t w = 0, h = 0;
-    if (!dhdr_png_size(bytes, (size_t)n, &w, &h)) return 3;
+    if (!dhdr_png_size(bytes, (size_t)n, &w, &h)) { free(bytes); return 3; }
     uint8_t *rgba = malloc((size_t)w * h * 4);
-    if (!rgba) return 2;
-    if (!dhdr_png_decode(bytes, (size_t)n, rgba, w, h, (uint32_t)atoi(argv[3]))) return 4;
+    if (!rgba) { free(bytes); return 2; }
+    int ok = dhdr_png_decode(bytes, (size_t)n, rgba, w, h, (uint32_t)atoi(argv[3]));
+    free(bytes);                            /* the decode is over, the buffer is not needed again */
+    if (!ok) { free(rgba); return 4; }
     FILE *o = fopen(argv[2], "wb");
-    if (!o) return 5;
+    if (!o) { free(rgba); return 5; }
     size_t left = (size_t)w * h * 4;
     int bad = fwrite(rgba, 1, left, o) != left;
     fclose(o);
+    free(rgba);
     return bad ? 5 : 0;
 }
 '''
