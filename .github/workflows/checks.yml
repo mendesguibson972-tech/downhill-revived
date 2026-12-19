@@ -87,7 +87,7 @@ jobs:
           7z l /tmp/disc.7z
           mkdir -p /tmp/disc
           7z e -y -o/tmp/disc /tmp/disc.7z >/dev/null
-          disc=$(ls /tmp/disc | grep -iE '\.(bin|iso|img)$' | head -1)
+          disc=$(find /tmp/disc -type f | grep -iE '\.(bin|iso|img)$' | head -1)
           test -n "$disc"
           mkdir -p iso
           7z e -y -oiso "$disc" SCUS_971.77 >/dev/null

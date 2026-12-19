@@ -363,9 +363,11 @@ static int paeth(int a, int b, int c)
 
 /* One pass of the picture (the whole picture when it is not interlaced): the scanlines of a
    pw x ph image, unfilters them, and writes every pixel to rgba at x0 + x * xs, y0 + y * ys.
-   The scanlines are read from *rawpp, which moves past them for the next pass to read. */
+   The scanlines are read from *rawpp, which moves past them for the next pass to read. A pixel
+   with no alpha of its own (grey, RGB or a palette with no tRNS) takes the caller's opaque. */
 static int decode_pass(const uint8_t **rawpp, Png *p, uint32_t pw, uint32_t ph,
-                       uint32_t x0, uint32_t xs, uint32_t y0, uint32_t ys, uint8_t *rgba)
+                       uint32_t x0, uint32_t xs, uint32_t y0, uint32_t ys, uint8_t *rgba,
+                       uint8_t opaque)
 {
     const uint8_t *raw = *rawpp;
     unsigned channels = p->ctype == 0 ? 1 : p->ctype == 2 ? 3 : p->ctype == 3 ? 1 : p->ctype == 4 ? 2 : p->ctype == 6 ? 4 : 0;
@@ -409,7 +411,7 @@ static int decode_pass(const uint8_t **rawpp, Png *p, uint32_t pw, uint32_t ph,
                 unsigned v = sample_get(&b, p->depth);
                 unsigned g = to8(v, p->depth);
                 out[0] = out[1] = out[2] = (uint8_t)g;
-                out[3] = (uint8_t)(trns_match && v == trns_a ? 0 : 0xff);
+                out[3] = (uint8_t)(trns_match ? (v == trns_a ? 0 : 0xff) : opaque);
                 break;
             }
             case 2: {
@@ -417,7 +419,7 @@ static int decode_pass(const uint8_t **rawpp, Png *p, uint32_t pw, uint32_t ph,
                 out[0] = (uint8_t)to8(r, p->depth);
                 out[1] = (uint8_t)to8(g, p->depth);
                 out[2] = (uint8_t)to8(bl, p->depth);
-                out[3] = (uint8_t)(trns_match && r == trns_a && g == trns_b && bl == trns_c ? 0 : 0xff);
+                out[3] = (uint8_t)(trns_match ? (r == trns_a && g == trns_b && bl == trns_c ? 0 : 0xff) : opaque);
                 break;
             }
             case 3: {
@@ -426,7 +428,9 @@ static int decode_pass(const uint8_t **rawpp, Png *p, uint32_t pw, uint32_t ph,
                 out[0] = p->palette[idx * 3];
                 out[1] = p->palette[idx * 3 + 1];
                 out[2] = p->palette[idx * 3 + 2];
-                out[3] = p->trns_present && p->ctype == 3 && idx < p->trns_len ? p->trns[idx] : 0xff;
+                out[3] = p->trns_present
+                             ? (idx < p->trns_len ? p->trns[idx] : 0xff)
+                             : opaque;
                 break;
             }
             case 4: {
@@ -480,8 +484,9 @@ int dhdr_png_decode(const uint8_t *data, size_t size, uint8_t *rgba, uint32_t w,
     if (p.ctype == 3 && !p.colors) goto bad_shape;      /* a palette image without a PLTE chunk */
     unsigned bits = channels * p.depth;
     /* The raw scanlines' size: every pass of Adam7 has its own, and each row carries a filter byte. */
-    static const uint32_t X0[7] = { 0, 4, 0, 2, 0, 2, 0 }, XS[7] = { 8, 8, 4, 4, 2, 2, 2 };
-    static const uint32_t Y0[7] = { 0, 0, 4, 0, 2, 0, 2 }, YS[7] = { 8, 4, 8, 4, 8, 4, 4 };
+    /* The seven passes' windows, exactly as the PNG specification's Table 8.2 gives them. */
+    static const uint32_t X0[7] = { 0, 4, 0, 2, 0, 1, 0 }, XS[7] = { 8, 8, 4, 4, 2, 2, 1 };
+    static const uint32_t Y0[7] = { 0, 0, 4, 0, 2, 0, 1 }, YS[7] = { 8, 8, 8, 4, 4, 2, 2 };
     int passes = p.interlace == 1 ? 7 : p.interlace == 0 ? 1 : 0;
     if (!passes) goto bad_shape;
     size_t rawlen = 0;
@@ -512,7 +517,7 @@ int dhdr_png_decode(const uint8_t *data, size_t size, uint8_t *rgba, uint32_t w,
             uint32_t y0 = p.interlace == 1 ? Y0[pass] : 0, ys = p.interlace == 1 ? YS[pass] : 1;
             if (w <= x0 || h <= y0) continue;
             uint32_t pw = (uint32_t)((w - x0 + xs - 1) / xs), ph = (uint32_t)((h - y0 + ys - 1) / ys);
-            if (decode_pass(&at, &p, pw, ph, x0, xs, y0, ys, rgba)) bad = 1;
+            if (decode_pass(&at, &p, pw, ph, x0, xs, y0, ys, rgba, (uint8_t)opaque)) bad = 1;
         }
         free(raw);
         if (bad) {
