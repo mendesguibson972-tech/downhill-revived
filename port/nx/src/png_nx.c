@@ -211,7 +211,9 @@ static int iblock_dynamic(Inf *z)
 /* The whole stream: the zlib header, the blocks, the Adler-32 at the end. 0 ok. */
 static int inflate_zlib(const uint8_t *src, size_t slen, uint8_t *dst, size_t dlen)
 {
-    Inf z = { src, 0, 0, dst, dlen, 0, 0, 0, 0 };
+    /* src, slen, spos, dst, dlen, dpos, bitbuf, bitcnt, err: the stream's length is what ibits()
+       reads to, so it goes here and not a zero. */
+    Inf z = { src, slen, 0, dst, dlen, 0, 0, 0, 0 };
     if (slen < 6) return 1;
     /* CMF/FLG: the method is deflate, the window is at most 32 KiB, the fcheck balances, and no
        preset dictionary, which a zlib stream for PNG's IDAT never uses. */
