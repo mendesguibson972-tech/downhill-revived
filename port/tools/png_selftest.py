@@ -473,7 +473,11 @@ def bad_cases():
     out = []
     good, _want = big_case()
     out.append(('not a PNG at all', b'PNG? \r\n\x1a\n' + good[8:], 3))
-    out.append(('the IDAT cut short', good[:-10], 4))
+    # cut into the IDAT's data, so the chunk says more bytes than the file has; cutting the last
+    # ten bytes only took IEND apart and left the IDAT whole.
+    at = good.rindex(b'IDAT') - 4
+    idat_len = struct.unpack('>I', good[at:at + 4])[0]
+    out.append(('the IDAT cut short', good[:at + 4 + idat_len - 6], 4))
 
     data, _want, _w, _h, _op = build_case(6, 8, 0, 's', False, 3)
     # the stored block: 78 01, three bits padded to a byte, LEN and NLEN, then the scanlines.
