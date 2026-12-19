@@ -2,6 +2,7 @@
 # The same checks run locally as the pre-commit hook (python tools/hooks/install.py).
 name: checks
 on:
+  workflow_dispatch:
   push:
   pull_request:
 permissions:
@@ -18,3 +19,103 @@ jobs:
         run: python tools/check_tree.py
       - name: docs linter (findings, citations, paths)
         run: python tools/check_docs.py
+  # The Switch NRO, asked for here only (workflow_dispatch): the wasm core, then the console's host
+  # with devkitA64's gcc. The tools docs/BUILDING.md names for the Mac, installed in the same order:
+  # wasi-sdk 34's clang for the core, WABT 1.0.42 for wasm2c, SIMDe for the wasm SIMD shim,
+  # naga-cli 29.0.3 and uam for deko3d's shaders, and the retail disc's SCUS_971.77 for the split.
+  # devkitPro's image has devkitA64, libnx, deko3d and the console's elf2nro.
+  nro:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    container: devkitpro/devkita64
+    timeout-minutes: 300
+    env:
+      DEVKITPRO: /opt/devkitpro
+      DHD_DEVCACHES: /opt/dhd-devcaches
+      WASI_SYSROOT: /opt/dhd-tools/wasi-sdk/wasi-sdk-34.0-x86_64-linux/share/wasi-sysroot
+      SIMDE_DIR: /opt/dhd-devcaches/simde-src
+      WABT_DIR: /opt/dhd-tools/wabt/wabt-1.0.42
+      DHD_IMAGE_CC: /usr/bin/clang
+      NAGA: /opt/dhd-tools/naga/naga-cli
+    steps:
+      - uses: actions/checkout@v4
+      - name: the system's parts (7z, clang for the data image, bison and flex for uam)
+        run: |
+          set -eu
+          apt-get update
+          apt-get install -y --no-install-recommends p7zip-full clang bison flex meson python3-pip
+          # the image's python is Debian's, whose pip refuses installing into it without this
+          python3 -m pip install --break-system-packages -r requirements.txt mako
+      - name: wasi-sdk 34, WABT 1.0.42, SIMDe
+        run: |
+          set -eu
+          mkdir -p /opt/dhd-tools /opt/dhd-devcaches
+          curl -sSL -o /tmp/wasi.tar.gz https://github.com/WebAssembly/wasi-sdk/releases/download/wasi-sdk-34/wasi-sdk-34.0-x86_64-linux.tar.gz
+          mkdir -p /opt/dhd-tools/wasi-sdk
+          tar -xzf /tmp/wasi.tar.gz -C /opt/dhd-tools/wasi-sdk
+          curl -sSL -o /tmp/wabt.tar.gz https://github.com/WebAssembly/wabt/releases/download/1.0.42/wabt-1.0.42-linux-x64.tar.gz
+          mkdir -p "$(dirname "$WABT_DIR")"   # the tar's top folder is wabt-1.0.42, the name WABT_DIR wants
+          tar -xzf /tmp/wabt.tar.gz -C "$(dirname "$WABT_DIR")"
+          git clone --depth 1 https://github.com/simd-everywhere/simde "$SIMDE_DIR"
+          "$WABT_DIR/bin/wasm2c" --version
+          /opt/dhd-tools/wasi-sdk/wasi-sdk-34.0-x86_64-linux/bin/clang --version | head -1
+      - name: naga-cli 29.0.3
+        run: |
+          set -eu
+          curl -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain stable
+          export PATH="$HOME/.cargo/bin:$PATH"
+          cargo install naga-cli --locked --version 29.0.3
+          mkdir -p /opt/dhd-tools/naga
+          cp "$HOME/.cargo/bin/naga" "$NAGA"   # the crate's binary is named naga
+          "$NAGA" --version
+      - name: uam 1.1.0 (unless the image already ships it)
+        run: |
+          set -eu
+          if [ -x "$DEVKITPRO/tools/bin/uam" ]; then
+            echo "the image has uam"
+          else
+            git clone --depth 1 --branch v1.1.0 https://github.com/devkitpro/uam /tmp/uam
+            meson setup /tmp/uam /tmp/uam/build --buildtype=release
+            meson compile -C /tmp/uam/build
+            cp /tmp/uam/build/uam "$DEVKITPRO/tools/bin/uam"
+          fi
+          "$DEVKITPRO/tools/bin/uam" --version || true
+      - name: the retail disc's executable (SCUS_971.77)
+        run: |
+          set -eu
+          curl -sSL --fail -o /tmp/disc.7z 'https://archive.org/download/playstation-2-game-dumps/English/Downhill%20Domination%20(USA).7z'
+          7z l /tmp/disc.7z
+          mkdir -p /tmp/disc
+          7z e -y -o/tmp/disc /tmp/disc.7z >/dev/null
+          disc=$(ls /tmp/disc | grep -iE '\.(bin|iso|img)$' | head -1)
+          test -n "$disc"
+          mkdir -p iso
+          7z e -y -oiso "$disc" SCUS_971.77 >/dev/null
+          echo '4e25a222ad8a475b5d26c2e928e90b5f2b7075eb  iso/SCUS_971.77' | sha1sum -c -
+      - name: split the executable
+        run: |
+          set -eu
+          python3 tools/split.py
+          test -f assets/vutext.bin
+      - name: the game core (build/wasm/dhd_core.wasm)
+        run: |
+          set -eu
+          export PATH="/opt/dhd-tools/wasi-sdk/wasi-sdk-34.0-x86_64-linux/bin:$PATH"
+          python3 port/tools/build_wasm.py -j 4
+          ls -l build/wasm/dhd_core.wasm
+      - name: the console's NRO
+        run: |
+          set -eu
+          export PATH="/opt/dhd-tools/wasi-sdk/wasi-sdk-34.0-x86_64-linux/bin:$PATH"
+          python3 port/tools/build_host64.py --target switch-arm64 \
+            --wasi /opt/dhd-tools/wasi-sdk/wasi-sdk-34.0-x86_64-linux \
+            --wabt "$WABT_DIR" --simde "$SIMDE_DIR" \
+            build/wasm/dhd_core.wasm
+          ls -l build/switch/downhill-revived.nro
+      - uses: actions/upload-artifact@v4
+        with:
+          name: downhill-revived-nro
+          path: |
+            build/switch/downhill-revived.nro
+            build/switch/dhd.nacp
+          if-no-files-found: error

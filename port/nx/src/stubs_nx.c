@@ -1,5 +1,6 @@
 /* What the Rust library gives the other platforms and the Switch's first version goes without:
-   online races (dhd_net, dhd_disc), Discord (dhd_presence) and the texture packs' PNGs. */
+   online races (dhd_net, dhd_disc) and Discord (dhd_presence). The texture packs' PNGs come from
+   png_nx.c, which is next to this file. */
 #include "dhd_disc.h"
 #include "dhd_presence.h"
 #include "dhd_render.h"
@@ -25,9 +26,3 @@ void ws_stop(WsConn *ws) { (void)ws; }
 int ws_race_rtt_ms(WsConn *ws) { (void)ws; return -1; }
 void ws_test_cut(int ms) { (void)ms; }
 int http_get(const char *url, char *out, size_t cap) { (void)url; (void)out; (void)cap; return -1; }
-int dhdr_png_size(const uint8_t *data, size_t size, uint32_t *w, uint32_t *h) { (void)data; (void)size; (void)w; (void)h; return 0; }
-int dhdr_png_decode(const uint8_t *data, size_t size, uint8_t *rgba, uint32_t w, uint32_t h, uint32_t opaque)
-{
-    (void)data; (void)size; (void)rgba; (void)w; (void)h; (void)opaque;
-    return 0;
-}
