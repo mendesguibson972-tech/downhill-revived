@@ -571,6 +571,21 @@ int main(int argc, char **argv)
         setenv("DHD_SCALE", "1", 1);
         fprintf(stderr, "nx: in the hand, drawing at scale 1 (scale = %s is for the dock)\n", scale);
     }
+    /* In the hand, the disc's own textures whatever dhd.ini says: indexing a pack's replacements costs
+       the hand five minutes for nothing. On a card, 6181 of them took 306397 ms to index and the first
+       field came 306624 ms after the last, and the hand draws at scale 1, 640x448, where a replacement
+       has no pixel to show its extra detail on. In the dock the same pack is what the player sees, so
+       the setting itself stays as written, for the dock, and only the hand overrides it. */
+    char tex[16];
+    if (appletGetOperationMode() == AppletOperationMode_Handheld) {
+        int pack_on = !dhd_settings_read(NX_INI, "textures", tex, sizeof tex) ||
+                      !(!SDL_strcasecmp(tex, "off") || !SDL_strcasecmp(tex, "0") ||
+                        !SDL_strcasecmp(tex, "false") || !SDL_strcasecmp(tex, "no"));
+        if (pack_on) {
+            setenv("DHD_TEXTURES", "off", 1);
+            fprintf(stderr, "nx: in the hand, using the disc's own textures (textures = on is for the dock)\n");
+        }
+    }
     /* the handheld GPU's official fast mode (a homebrew starts at 307.2 MHz): 460.8 MHz, no overclock */
     if (R_SUCCEEDED(apmInitialize())) {
         apmSetPerformanceConfiguration(ApmPerformanceMode_Normal, 0x92220008);
